@@ -304,7 +304,7 @@ int bpf_prog_load(enum bpf_prog_type prog_type,
 		  const struct bpf_insn *insns, size_t insn_cnt,
 		  struct bpf_prog_load_opts *opts)
 {
-	const size_t attr_sz = offsetofend(union bpf_attr, keyring_id);
+	const size_t attr_sz = offsetofend(union bpf_attr, attach_func_name);
 	void *finfo = NULL, *linfo = NULL;
 	const char *func_info, *line_info;
 	__u32 log_size, log_level, attach_prog_fd, attach_btf_obj_fd;
@@ -352,6 +352,7 @@ int bpf_prog_load(enum bpf_prog_type prog_type,
 		return libbpf_err(-EINVAL);
 
 	attr.attach_btf_id = OPTS_GET(opts, attach_btf_id, 0);
+	attr.attach_func_name = ptr_to_u64(OPTS_GET(opts, attach_func_name, NULL));
 	if (attach_prog_fd)
 		attr.attach_prog_fd = attach_prog_fd;
 	else

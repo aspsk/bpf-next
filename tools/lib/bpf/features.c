@@ -691,6 +691,33 @@ static int probe_kern_btf_layout(int token_fd)
 						 (char *)layout, token_fd));
 }
 
+/*
+ * An older kernel refuses the attach_func_name, the non-zero tail of the
+ * attributes, with -E2BIG. A kernel which knows it looks up the name, and
+ * refuses the load of the socket filter for another reason.
+ */
+static int probe_kern_attach_func_name(int token_fd)
+{
+	struct bpf_insn insns[] = {
+		BPF_MOV64_IMM(BPF_REG_0, 0),
+		BPF_EXIT_INSN(),
+	};
+	LIBBPF_OPTS(bpf_prog_load_opts, opts,
+		.token_fd = token_fd,
+		.prog_flags = token_fd ? BPF_F_TOKEN_FD : 0,
+		.attach_func_name = "",
+	);
+	int fd;
+
+	fd = bpf_prog_load(BPF_PROG_TYPE_SOCKET_FILTER, NULL, "GPL", insns, ARRAY_SIZE(insns),
+			   &opts);
+	if (fd >= 0) {
+		close(fd);
+		return 1;
+	}
+	return fd != -E2BIG;
+}
+
 static int probe_bpf_syscall_common_attrs(int token_fd)
 {
 	return probe_sys_bpf_ext();
@@ -823,6 +850,9 @@ static struct kern_feature_desc {
 	},
 	[FEAT_EXCL_MAP_FD_ARRAY_CNT] = {
 		"exclusive map bound through fd_array_cnt", probe_kern_excl_map_fd_array_cnt,
+	},
+	[FEAT_ATTACH_FUNC_NAME] = {
+		"attach target function by name (attach_func_name)", probe_kern_attach_func_name,
 	},
 };
 
