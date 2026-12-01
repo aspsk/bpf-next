@@ -1722,6 +1722,12 @@ union bpf_attr {
 		 * verification.
 		 */
 		__s32		keyring_id;
+		/* Pointer to the NUL-terminated name of the function to
+		 * attach to, used instead of attach_btf_id. It is looked
+		 * up in the BTF of the program given by attach_prog_fd, of
+		 * the module given by attach_btf_obj_fd, or of vmlinux.
+		 */
+		__aligned_u64	attach_func_name;
 	};
 
 	struct { /* anonymous struct used by BPF_OBJ_* commands */

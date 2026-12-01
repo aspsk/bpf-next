@@ -2949,7 +2949,45 @@ int __init __used bpf_multi_func(void) { return 0; }
 BTF_ID_LIST_GLOBAL_SINGLE(bpf_multi_func_btf_id, func, bpf_multi_func)
 
 /* last field in 'union bpf_attr' used by this command */
-#define BPF_PROG_LOAD_LAST_FIELD keyring_id
+#define BPF_PROG_LOAD_LAST_FIELD attach_func_name
+
+/* Set the attach_btf_id to the ID of the attach_func_name function in the btf */
+static int bpf_prog_load_attach_func(union bpf_attr *attr, bool is_kernel,
+				     const struct btf *btf)
+{
+	const struct btf_type *t;
+	char *name;
+	long len;
+	s32 id;
+
+	if (!btf || attr->attach_btf_id)
+		return -EINVAL;
+
+	name = kmalloc(KSYM_NAME_LEN, GFP_KERNEL);
+	if (!name)
+		return -ENOMEM;
+
+	len = strncpy_from_bpfptr(name, make_bpfptr(attr->attach_func_name, is_kernel),
+				  KSYM_NAME_LEN);
+	if (len == KSYM_NAME_LEN)
+		len = -ENAMETOOLONG;
+	if (len < 0) {
+		kfree(name);
+		return len;
+	}
+
+	id = btf_find_by_name_kind(btf, name, BTF_KIND_FUNC);
+	kfree(name);
+	if (id < 0)
+		return id;
+
+	t = btf_type_by_id(btf, id);
+	if (btf_func_linkage(t) == BTF_FUNC_EXTERN)
+		return -EINVAL;
+
+	attr->attach_btf_id = id;
+	return 0;
+}
 
 static int bpf_prog_load(union bpf_attr *attr, bpfptr_t uattr, struct bpf_log_attr *attr_log)
 {
@@ -3051,8 +3089,8 @@ static int bpf_prog_load(union bpf_attr *attr, bpfptr_t uattr, struct bpf_log_at
 				goto put_token;
 			}
 		}
-	} else if (attr->attach_btf_id || multi_func) {
-		/* fall back to vmlinux BTF, if BTF type ID is specified */
+	} else if (attr->attach_btf_id || attr->attach_func_name || multi_func) {
+		/* fall back to vmlinux BTF, if BTF type ID or name is specified */
 		attach_btf = bpf_get_btf_vmlinux();
 		if (IS_ERR(attach_btf)) {
 			err = PTR_ERR(attach_btf);
@@ -3063,6 +3101,19 @@ static int bpf_prog_load(union bpf_attr *attr, bpfptr_t uattr, struct bpf_log_at
 			goto put_token;
 		}
 		btf_get(attach_btf);
+	}
+
+	if (attr->attach_func_name) {
+		err = multi_func ? -EINVAL :
+		      bpf_prog_load_attach_func(attr, bpfptr_is_kernel(uattr),
+						dst_prog ? dst_prog->aux->btf : attach_btf);
+		if (err) {
+			if (dst_prog)
+				bpf_prog_put(dst_prog);
+			if (attach_btf)
+				btf_put(attach_btf);
+			goto put_token;
+		}
 	}
 
 	if (bpf_prog_load_check_attach(type, attr->expected_attach_type,
