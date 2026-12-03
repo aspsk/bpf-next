@@ -222,6 +222,12 @@ BPF_CALL_3(bpf_ima_file_hash, struct file *, file, void *, dst, u32, size)
 	return ima_file_hash(file, dst, size);
 }
 
+static bool bpf_ima_file_hash_allowed(const struct bpf_prog *prog)
+{
+	return bpf_lsm_is_sleepable_hook(prog->aux->attach_btf_id) &&
+	       !bpf_lsm_has_d_inode_locked(prog);
+}
+
 BTF_ID_LIST_SINGLE(bpf_ima_file_hash_btf_ids, struct, file)
 
 static const struct bpf_func_proto bpf_ima_file_hash_proto = {
@@ -233,7 +239,7 @@ static const struct bpf_func_proto bpf_ima_file_hash_proto = {
 	.arg1_btf_id	= &bpf_ima_file_hash_btf_ids[0],
 	.arg2_type	= ARG_PTR_TO_UNINIT_MEM,
 	.arg3_type	= ARG_MEM_SIZE,
-	.allowed	= bpf_ima_inode_hash_allowed,
+	.allowed	= bpf_ima_file_hash_allowed,
 };
 
 BPF_CALL_1(bpf_get_attach_cookie, void *, ctx)
