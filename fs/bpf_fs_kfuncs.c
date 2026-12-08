@@ -527,6 +527,22 @@ BTF_SET_START(bpf_inode_init_xattr_hooks)
 BTF_ID(func, bpf_lsm_inode_init_security)
 BTF_SET_END(bpf_inode_init_xattr_hooks)
 
+BTF_ID_LIST_SINGLE(bpf_real_data_inode_ids, func, bpf_real_data_inode)
+
+/*
+ * Hooks that may not call bpf_real_data_inode(). Overlayfs calls them
+ * on the upper filesystem with ovl_inode_lock() of an overlay file
+ * held, and the kfunc takes this lock to verify the data of a metacopy
+ * file.
+ */
+BTF_SET_START(bpf_real_data_inode_denied_hooks)
+BTF_ID(func, bpf_lsm_inode_mknod)
+BTF_ID(func, bpf_lsm_inode_post_setxattr)
+BTF_ID(func, bpf_lsm_inode_rename)
+BTF_ID(func, bpf_lsm_inode_setxattr)
+BTF_ID(func, bpf_lsm_inode_unlink)
+BTF_SET_END(bpf_real_data_inode_denied_hooks)
+
 static int bpf_fs_kfuncs_filter(const struct bpf_prog *prog, u32 kfunc_id)
 {
 	if (!btf_id_set8_contains(&bpf_fs_kfunc_set_ids, kfunc_id))
@@ -539,8 +555,13 @@ static int bpf_fs_kfuncs_filter(const struct bpf_prog *prog, u32 kfunc_id)
 			return -EACCES;
 		return 0;
 	}
-	if (prog->type == BPF_PROG_TYPE_LSM)
+	if (prog->type == BPF_PROG_TYPE_LSM) {
+		if (kfunc_id == bpf_real_data_inode_ids[0] &&
+		    btf_id_set_contains(&bpf_real_data_inode_denied_hooks,
+					prog->aux->attach_btf_id))
+			return -EACCES;
 		return 0;
+	}
 	if (prog->type != BPF_PROG_TYPE_STRUCT_OPS)
 		return -EACCES;
 	/* ->st_ops is unset during the cfg pass; enforced once it is set. */
