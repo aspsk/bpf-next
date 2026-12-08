@@ -236,6 +236,7 @@ static int evm_calc_hmac_or_hash(struct dentry *dentry,
 	struct shash_desc *desc;
 	size_t xattr_size = 0;
 	char *xattr_value = NULL;
+	void *buffer = NULL;
 	int error;
 	int size, user_space_size;
 	bool ima_present = false;
@@ -287,8 +288,17 @@ static int evm_calc_hmac_or_hash(struct dentry *dentry,
 		if (size < 0)
 			continue;
 
-		user_space_size = vfs_getxattr(&nop_mnt_idmap, dentry,
-					       xattr->name, NULL, 0);
+		/*
+		 * The size which getxattr() returns. Don't get it with
+		 * vfs_getxattr(): the inode may be locked here and a
+		 * program on the inode_getxattr hook may lock it.
+		 */
+		user_space_size = security_inode_getsecurity(&nop_mnt_idmap,
+					d_inode(dentry),
+					xattr->name + XATTR_SECURITY_PREFIX_LEN,
+					&buffer, false);
+		if (user_space_size == -EOPNOTSUPP)
+			user_space_size = size;
 		if (user_space_size != size)
 			pr_debug("file %s: xattr %s size mismatch (kernel: %d, user: %d)\n",
 				 dentry->d_name.name, xattr->name, size,
