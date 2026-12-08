@@ -2632,11 +2632,11 @@ nfsd_xattr_errno(int err)
 }
 
 /*
- * Retrieve the specified user extended attribute. To avoid always
- * having to allocate the maximum size (since we are not getting
- * a maximum size from the RPC), do a probe + alloc. Hold a reader
- * lock on i_rwsem to prevent the extended attribute from changing
- * size while we're doing this.
+ * Retrieve the specified user extended attribute. Read it with a
+ * single vfs_getxattr() call into a buffer of *lenp bytes, so -ERANGE
+ * means that it doesn't fit into the reply. Don't lock the inode:
+ * vfs_getxattr() calls the inode_getxattr hook and an LSM may lock the
+ * inode there.
  */
 __be32
 nfsd_getxattr(struct svc_rqst *rqstp, struct svc_fh *fhp, char *name,
@@ -2645,60 +2645,32 @@ nfsd_getxattr(struct svc_rqst *rqstp, struct svc_fh *fhp, char *name,
 	ssize_t len;
 	__be32 err;
 	char *buf;
-	struct inode *inode;
-	struct dentry *dentry;
 
 	err = fh_verify(rqstp, fhp, 0, NFSD_MAY_READ);
 	if (err)
 		return err;
 
-	err = nfs_ok;
-	dentry = fhp->fh_dentry;
-	inode = d_inode(dentry);
+	buf = kvmalloc(*lenp, GFP_KERNEL);
+	if (buf == NULL)
+		return nfserr_jukebox;
 
-	inode_lock_shared(inode);
-
-	len = vfs_getxattr(&nop_mnt_idmap, dentry, name, NULL, 0);
+	len = vfs_getxattr(&nop_mnt_idmap, fhp->fh_dentry, name, buf, *lenp);
+	if (len < 0) {
+		kvfree(buf);
+		return nfsd_xattr_errno(len);
+	}
 
 	/*
 	 * Zero-length attribute, just return.
 	 */
 	if (len == 0) {
-		*bufp = NULL;
-		*lenp = 0;
-		goto out;
-	}
-
-	if (len < 0) {
-		err = nfsd_xattr_errno(len);
-		goto out;
-	}
-
-	if (len > *lenp) {
-		err = nfserr_toosmall;
-		goto out;
-	}
-
-	buf = kvmalloc(len, GFP_KERNEL);
-	if (buf == NULL) {
-		err = nfserr_jukebox;
-		goto out;
-	}
-
-	len = vfs_getxattr(&nop_mnt_idmap, dentry, name, buf, len);
-	if (len <= 0) {
 		kvfree(buf);
 		buf = NULL;
-		err = nfsd_xattr_errno(len);
 	}
 
 	*lenp = len;
 	*bufp = buf;
-
-out:
-	inode_unlock_shared(inode);
-
-	return err;
+	return nfs_ok;
 }
 
 /*

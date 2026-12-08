@@ -2414,8 +2414,8 @@ nfsd4_decode_xattr_name(struct nfsd4_compoundargs *argp, char **namep)
 /*
  * A GETXATTR op request comes without a length specifier. We just set the
  * maximum length for the reply based on XATTR_SIZE_MAX and the maximum
- * channel reply size. nfsd_getxattr will probe the length of the xattr,
- * check it against getxa_len, and allocate + return the value.
+ * channel reply size. nfsd_getxattr reads the xattr into a buffer of
+ * getxa_len bytes and returns the value.
  */
 static __be32
 nfsd4_decode_getxattr(struct nfsd4_compoundargs *argp,
