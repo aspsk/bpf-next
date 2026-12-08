@@ -731,10 +731,17 @@ static int __ima_inode_hash(struct inode *inode, struct file *file, char *buf,
 	struct ima_iint_cache *iint = NULL, tmp_iint;
 	int rc, hash_algo;
 
+	/*
+	 * Don't wait on iint->mutex. The callers are BPF programs on LSM
+	 * hooks. IMA calls some of these hooks with the mutex held, for
+	 * example when it reopens a file to hash it. Others may be called
+	 * with the inode locked, which IMA takes after the mutex. If the
+	 * mutex is busy treat the inode as one which IMA hasn't hashed.
+	 */
 	if (ima_policy_flag) {
 		iint = ima_iint_find(inode);
-		if (iint)
-			mutex_lock(&iint->mutex);
+		if (iint && !mutex_trylock(&iint->mutex))
+			iint = NULL;
 	}
 
 	if ((!iint || !(iint->flags & IMA_COLLECTED)) && file) {
@@ -797,7 +804,8 @@ static int __ima_inode_hash(struct inode *inode, struct file *file, char *buf,
  * It generally just makes sense to pass a buffer capable of holding the largest
  * possible hash: IMA_MAX_DIGEST_SIZE.
  * The file hash returned is based on the entire file, including the appended
- * signature.
+ * signature. If IMA is busy with the inode, hash the file instead of waiting
+ * for IMA.
  *
  * If the measurement cannot be performed, return -EOPNOTSUPP.
  * If the parameters are incorrect, return -EINVAL.
@@ -826,7 +834,8 @@ EXPORT_SYMBOL_GPL(ima_file_hash);
  * The hash returned is based on the entire contents, including the appended
  * signature.
  *
- * If IMA is disabled or if no measurement is available, return -EOPNOTSUPP.
+ * If IMA is disabled, if no measurement is available or if IMA is busy with
+ * the inode, return -EOPNOTSUPP.
  * If the parameters are incorrect, return -EINVAL.
  */
 int ima_inode_hash(struct inode *inode, char *buf, size_t buf_size)
